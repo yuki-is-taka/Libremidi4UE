@@ -34,7 +34,29 @@ public class WindowsMidiServices : ModuleRules
 		bool bComplete =
 			File.Exists(Path.Combine(IncludeDir, "winrt", "Windows.Devices.Midi2.h")) &&
 			File.Exists(Path.Combine(IncludeDir, "winrt", "base.h"));
-		return bComplete ? IncludeDir : null;
+		if (!bComplete)
+		{
+			return null;
+		}
+
+		// The COM extension header and its MIDL _i.c come as a pair. libremidi's winmidi/com.hpp includes
+		// the _i.c inside its __has_include guard on the .h (the IIDs it declares are link-time symbols that
+		// only the _i.c defines), so a .h without the _i.c is a compile error that names neither the file nor
+		// the cause. Both absent is fine: libremidi then builds without the raw endpoint connection path.
+		const string ComExtensionHeader = "WindowsMidiServicesAppSdkComExtensions.h";
+		const string ComExtensionDefinitions = "WindowsMidiServicesAppSdkComExtensions_i.c";
+		if (File.Exists(Path.Combine(IncludeDir, ComExtensionHeader)) &&
+			!File.Exists(Path.Combine(IncludeDir, ComExtensionDefinitions)))
+		{
+			throw new BuildException(
+				"WindowsMidiServices: {0} is missing next to {1} in {2}. The two files are a pair: copy {0} from the " +
+				"Windows.Devices.Midi2 0.99.107-preview.15 NuGet package (build/native/include/) into that directory, " +
+				"or remove {1} to build without the raw endpoint connection path. See Plugins/Libremidi4UE/Source/ThirdParty/" +
+				"WindowsMidiServices/README.md.",
+				ComExtensionDefinitions, ComExtensionHeader, IncludeDir);
+		}
+
+		return IncludeDir;
 	}
 
 	public WindowsMidiServices(ReadOnlyTargetRules Target) : base(Target)
