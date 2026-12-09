@@ -7,6 +7,11 @@ updated: 2026-10-03
 
 # libremidi winmidi UMP fixes — checkpoint A
 
+> **Superseded in part (2026-12-10):** [adr-0011](decisions/adr-0011-libremidi-upstream-chain-289-293.md) replaces
+> section 2's recorded order (ADR-0003 rule 5) with "upstream `master` + upstream PR chain #289-#293" and drops
+> every fork unit of this batch; their assertions live on as Libremidi4UE automation tests
+> ([audit-upstream-chain-2026-12.md](audit-upstream-chain-2026-12.md)). The rest is a historical record.
+
 Decisions this plan executes: [ADR-0003](decisions/adr-0003-libremidi-fork-strategy.md) (fork
 strategy), [ADR-0004](decisions/adr-0004-winmidi-timestamp-correction-removed.md) (timestamp
 correction removed), [ADR-0005](decisions/adr-0005-winmidi-input-group-addressing.md) (input group
