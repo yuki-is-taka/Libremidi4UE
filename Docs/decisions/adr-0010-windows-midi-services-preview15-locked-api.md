@@ -93,7 +93,18 @@ The checks are listed here and their results are recorded before landing. Checks
 - The WinMIDI backend smoke on Windows 11 25H2 or later, if one exists in the repo; otherwise a device walk by the owner.
 - `grep -r "MidiResourceListEntry\|MidiSequencePlayer"` in plugin sources returns no use.
 
-TODO: replace this line with the verify results (check names, verdicts, stamp) before the branch is pushed.
+Results (2026-12-09, FLAGSHIP, Windows 11 build 26300.10248, where the API is not in-box, so activation uses the app-local copy):
+
+- `VERSION.txt` and the version strings: as listed; every generated top-level header and `winrt/base.h` assert `2.0.250303.5`
+  (pre-landing review of root change 660).
+- Build and tests: `Invoke-Verify.ps1 -Change 660` PASS for root change 660's content (builds `MABOROSHIEditor` and `MABOROSHI`;
+  automation tests Thal, PortraitOfImpulse and Libremidi4UE). The headless test run loaded the new runtime and started the observer:
+  `LogLibremidi4UE: Preloaded Windows MIDI Services runtime from '.../ThirdParty/WindowsMidiServices/Win64/bin/Windows.Devices.Midi2.dll'`
+  and `Libremidi4UE observer started: API=Windows MIDI Services Inputs=5 Outputs=5`, with no `StartObserver failed`.
+- WinMIDI backend smoke: none exists in the repo. The plugin's only automation test (`Timestamp.TicksToNs`) does not call Midi2, so
+  opening ports, sending and receiving, and the raw COM path (`IMidiEndpointConnectionRaw`) are not run; they are left to an owner
+  device walk.
+- The grep returns no use, the libremidi submodule included.
 
 ### Pin note
 
