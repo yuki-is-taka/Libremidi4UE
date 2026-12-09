@@ -1,7 +1,7 @@
 # WindowsMidiServices (module)
 
 This external module does **not** bundle any Microsoft files. It points at the Windows MIDI Services
-(`Windows.Devices.Midi2`, in-box API preview) C++/WinRT projection and runtime that the **host project**
+(`Windows.Devices.Midi2`, in-box API, Preview 15 with the API locked, see adr-0010) C++/WinRT projection and runtime that the **host project**
 supplies, and compiles the Windows MIDI Services backend of libremidi in only when they are found.
 
 ## Required layout (in the host project, not in this plugin)
