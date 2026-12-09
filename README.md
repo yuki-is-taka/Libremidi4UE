@@ -137,7 +137,7 @@ Each `FLibremidiInputInfo` / `FLibremidiOutputInfo` carries a set of identifiers
 | `PortHandle` | `int64` | API-internal port reference. Encoding is platform-specific (see below). Do not compare across platforms. |
 | `ClientHandle` | `int64` | API-internal client reference. Session-scoped; never persist this value. |
 | `Serial` | `FString` | Manufacturer-supplied serial number. Theoretically the strongest persistent identifier, but virtually no MIDI device exposes one — expect this to be empty in practice. |
-| `Ordinal` | `int32` | Per-device port index for stable ordering. Computed from API-specific logic (CoreMIDI entity index, WinMIDI terminal block number, ALSA subdevice number, etc.). |
+| `Ordinal` | `int32` | Per-device port index for stable ordering. Computed from API-specific logic (CoreMIDI entity index, Windows MIDI Services UMP group 0..15, ALSA subdevice number, etc.). |
 
 ### Identifier persistence by platform
 
@@ -154,7 +154,7 @@ Persistence has three levels:
 |-------|-----------------------|-------|------------------|------|
 | **`ContainerId`** | ContainerID GUID — **Partial** (Windows may re-enumerate on replug) | *(not provided)* | USBLocationID — **Partial** (USB port position) | udev `ID_PATH` — **Partial** (USB bus path; stable across reboots on same port) |
 | **`DeviceId`** | EndpointDeviceId string — **Session** (changes on reboot) | MIDI caps VID:PID — **type-level only**¹ | USBVendorProduct — **type-level only**¹ | udev sysfs path — **Partial / unstable**² |
-| **`PortHandle`** | TerminalBlockNumber — **True** (hardware-defined, 1-based) | Port index — **None** (enumeration order, changes on hotplug) | MIDIUniqueID — **Session** (CoreMIDI issues a new ID on every reconnect) | Packed card/device/subdevice — **None** (card numbers are dynamically assigned) |
+| **`PortHandle`** | UMP group index 0..15 — **True** (0-based; one port per endpoint, group and direction; `ClientHandle` is -1) | Port index — **None** (enumeration order, changes on hotplug) | MIDIUniqueID — **Session** (CoreMIDI issues a new ID on every reconnect) | Packed card/device/subdevice — **None** (card numbers are dynamically assigned) |
 | **`Serial`** | SerialNumber — **True**³ | *(not provided)* | *(not provided)* | udev `ID_SERIAL` — **True** (if present) |
 
 > ¹ VID:PID identifies the device model, not the individual unit. Two identical devices have the same value.
@@ -171,6 +171,13 @@ Ports that belong to the same physical device share the same `ContainerId`. This
 
 > **Note:** `ContainerId` is absent (`Type == None`) on WinMM and most virtual/software ports.
 
+**Windows MIDI Services ports.** libremidi lists one input and one output port per UMP group of an endpoint: the
+groups of its function blocks once the service has discovered all of them, its group terminal blocks until then, or
+group 0 when the endpoint describes no block. The ports of one endpoint share `ContainerId` and `DeviceId` (the
+endpoint device ID) and differ by `PortHandle` (the group, 0..15) and their names: `PortName` is the block name and
+`DisplayName` is `<device> (Group n, <block name>)` with n = group + 1. `ClientHandle` is -1; a serialized port with
+`ClientHandle` 0 comes from the earlier terminal-block identity and does not open (ADR-0011).
+
 ### Reconnection: FindClosestPort
 
 When a device disconnects and reconnects, its identifiers may change (see table above). `FLibremidiPortInfo::FindClosestPort` uses a weighted heuristic to find the best candidate in a new port list. This wraps `libremidi::find_closest_port` with full UPROPERTY-serialized inputs, making saved port state usable across sessions.
@@ -184,6 +191,11 @@ When a device disconnects and reconnects, its identifiers may change (see table 
 | 5 | `PortHandle` | +50 (tie-break only) |
 
 A result with `Score ≤ 0` or `!IsValid()` means no match was found. Ports from a different API never match.
+
+libremidi scores the device identifier only for CoreMIDI and WinMM ports. On Windows MIDI Services neither
+`ContainerId` nor `DeviceId` is scored, so the groups of one endpoint (and two units of the same model) are told apart
+only by names and `PortHandle`; a target with stale names can pick a sibling group. Callers that must not bind the
+wrong group match exactly first (as Thal does) and use `FindClosestPort` only as a fallback.
 
 ```cpp
 // After a hotplug event, re-match a previously saved port
