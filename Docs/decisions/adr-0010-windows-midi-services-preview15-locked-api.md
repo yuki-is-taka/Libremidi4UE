@@ -1,9 +1,9 @@
 ---
-description: The host-supplied Windows MIDI Services files move from Preview 10 (0.99.88) to the API-locked Preview 15 package (0.99.107, DLL 1.0.16.107); only the version pin of ADR-0008 changes, and the API gains IMidiApiStatics2/IsSystemProvided and loses nothing
+description: The host-supplied Windows MIDI Services files move from Preview 10 (0.99.88) to the API-locked Preview 15 package (0.99.107, DLL 1.0.16.107); the version pin of ADR-0008 and the 90-day term of ADR-0008 and ADR-0009 are amended, and the API gains additions since Preview 10 and loses nothing
 type: decision
-status: proposed
+status: accepted
 updated: 2026-12-09
-amends: adr-0008
+amends: adr-0008, adr-0009
 ---
 
 # ADR-0010: Move the host-supplied Windows MIDI Services files from Preview 10 to the locked Preview 15 API
@@ -24,44 +24,59 @@ Microsoft's `inbox-preview-15` release (API package `0.99.107-preview.15`, DLL f
 
 ## Decision outcome
 
-Chosen: move to Preview 15, because the API is locked (breaking changes are no longer permitted), the
-change since Preview 10 is one addition and no removal, and the plugin's code compiles against the
-metadata unchanged. This supersedes ADR-0008's version pin only; its decisions 1 to 5 (as amended by
-ADR-0009) and its distribution obligations stand.
+Chosen: move to Preview 15, because the API is locked (breaking changes are no longer permitted) and
+the change since Preview 10 is additions only, no removal (see the API delta below). This amends
+[ADR-0008](adr-0008-windows-midi-services-preview10-host-supplied.md) (its version pin and its 90-day
+term) and [ADR-0009](adr-0009-in-box-windows-midi-services-baseline.md) (its decision 1, which names the
+Preview 10 pin, and its decision 5, which repeats the 90-day term). The rest of both ADRs and the
+distribution obligations of ADR-0008 stand.
 
 1. **Files.** `<Project>/ThirdParty/WindowsMidiServices/` takes `runtimes/win-x64/native/Windows.Devices.Midi2.dll`
    and `.pri` from the Preview 15 package into `Win64/bin`, and `ref/native/Windows.Devices.Midi2.winmd`
    (430592 bytes; Preview 10: 414720) into `metadata/`. No `.pdb`, no installer.
 2. **Projection.** Regenerated in one `cppwinrt.exe` run (`C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\cppwinrt.exe`,
-   C++/WinRT v2.0.250303.5, equal to the current projection's `CPPWINRT_VERSION`; inputs: the Preview 15 `Windows.Devices.Midi2.winmd`
-   plus the Windows SDK 10.0.26100.0 UnionMetadata, with `-base`), including `winrt/base.h`, per the Libremidi4UE README rule.
+   C++/WinRT v2.0.250303.5, equal to the current projection's `CPPWINRT_VERSION`), including `winrt/base.h`, per the Libremidi4UE README rule.
+   The command shape is `cppwinrt.exe -in <Preview15 ref\native\Windows.Devices.Midi2.winmd> -in <Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd> -base -out <dir>`
+   (the Preview 15 `Windows.Devices.Midi2.winmd` plus the Windows SDK 10.0.26100.0 union metadata).
+   This is not the command Preview 10's set was generated with: that set used `-in sdk` (the UAP contract set). That difference is why
+   5 SDK impl headers (`impl/Windows.ApplicationModel.Background.0-2.h`, `impl/Windows.Devices.Sms.0-1.h`) gain legacy
+   extension-contract types (`LegacySmsApiContract` `SmsDevice` types, `AlarmApplicationManager`, `AppBroadcastTrigger`); additions only.
    The run emits the whole SDK projection (1434 files); the host set keeps the 165 files the Preview 10 set holds (same
    scope: Midi2 plus its Foundation/Devices/Storage dependency closure; `WindowsMidiServicesAppSdkComExtensions.h` is not generated and carries over).
    Diff against the Preview 10 set after CRLF normalisation: every file present in both; `base.h` identical; only 25 files
    differ: 20 in the Midi2 namespaces (`Windows.Devices.Midi2`, `.Transports.Bluetooth/Network/Rtp`, `.Utilities.Sequencing`, with their
-   `impl/*.0-2.h`) and 5 dependency headers (`impl/Windows.ApplicationModel.Background.0-2.h`, `impl/Windows.Devices.Sms.0-1.h`); `Windows.Devices.Midi2.h` differs by 35 lines, all `IMidiApiStatics2`/`IsSystemProvided`. The Bluetooth, Network, Rtp
+   `impl/*.0-2.h`) and the 5 dependency headers above. The only removed lines are runtime classes whose interface lists grew. The Bluetooth, Network, Rtp
    and Sequencing headers changed more (transport/sequencer surface, not used by the wrapper; see delta below). A partial
    regeneration is not allowed.
-3. **API delta since Preview 10.** One addition: `MidiApi.IsSystemProvided()` on the new interface
-   `IMidiApiStatics2` (present in the Preview 15 winmd, absent in the Preview 10 winmd). It returns true
-   when the app uses the copy in the Windows system folder, false for an app-local copy, and never throws
-   (false if it cannot tell). No removals; `MidiApi`'s existing interface is unchanged. Behavior change:
-   `MidiResourceListEntry` applies each resource's own defaults in `FromJson` and the resource-name
-   constructor (not used by this plugin; confirm by grep). Preview 15 adds a `MidiSequencePlayer` speed
-   range change (0.1 to 4.0), also not used.
-4. **Go-live terms, as Microsoft states them** (Preview 11 notes, still applying to Preview 15; "the
+3. **API delta since Preview 10.** Additions only; no removals (the only removed lines are runtime classes whose interface lists grew).
+   - Preview 11: `MidiApi.IsSystemProvided()` on the new interface `IMidiApiStatics2` (absent in the Preview 10 winmd). It returns true
+     when the app uses the copy in the Windows system folder, false for an app-local copy, and never throws
+     (false if it cannot tell). `MidiApi`'s existing interface is unchanged.
+   - Preview 15 (contract version 2 for the namespaces below): Bluetooth incoming timing (`MidiBluetoothIncomingTiming`,
+     `MidiBluetoothIncomingTimingConfig`, `IMidiBluetoothDeviceInformation2`, `IMidiBluetoothSavedDevice2`,
+     `IMidiBluetoothTransportManagerStatics2`); Network MIDI 2.0 config members (`SkipInBetweenValuesToCatchUp`,
+     `MidiNetworkMidi1PortGroup` and `FallbackMidi1PortGroups`, `MidiNetworkRefusedRemoteClient`, `WaitingForHostId`/`WaitingForClientId`,
+     `UseHostSendSpeed`); RTP-MIDI (`MidiRtpOfflineRetention`, `OfflineRetentionSeconds`, `EndpointDeviceId`, `SkipInBetweenValuesToCatchUp`);
+     `IMidiSequencePlayer2` (`PlaybackRate`, `ChaseOptions`, `TransposeSemitones` and their limits).
+   - Behavior changes: `MidiResourceListEntry` applies each resource's own defaults in `FromJson` and the resource-name
+     constructor (Preview 11; not used by this plugin, see the grep result below). `MidiSequencePlayer` speed range is 0.1 to 4.0
+     (was 0.25 to 2.0) and `MidiCapabilityInquirySession` sends each MIDI-CI message in one call (Preview 15); both unused.
+4. **Go-live terms, as Microsoft states them** (Preview 11 notes, still applying to Preview 15: "the
    Developer permitted use and Go-live agreement in the Preview 11 release notes still apply"):
    distribution is optional; the distributor must have a mechanism to update the app to remove the
    binaries once they are in-box, keep up with later previews, tell customers a preview API is used until
    it is removed from the product, not ship the API below Windows 11 25H2, file bugs and help debug, and
-   contact customers about a new app version when the 1.0 WinRT API is in Windows. **No day count appears
-   in the release notes.** ADR-0008's "within 90 days of the in-box release" has no source in them; this
-   ADR replaces it with the event-based terms above. (The obligation is to remove, tied to the in-box
-   event, with no stated deadline; the 90-day figure must not be cited as Microsoft's.)
+   contact customers about a new app version when the 1.0 WinRT API is in Windows. **The terms that cover
+   Preview 15 state no day count.** The 90 days in ADR-0008 and ADR-0009 did have a source: item 4 of the
+   "Previous agreement" in the Preview 10 release notes ("within 90 days of the API implementation shipping in
+   Windows 11 25h2 and later"). Microsoft replaced that agreement on 2026-10-05 ("Agreement updated 2026-10-05"); ADR-0008
+   (2026-10-04) was written while it applied. This ADR replaces the day count with the event-based terms above:
+   the obligation is to remove the binaries once they are in-box, with no stated deadline.
 
 ### Consequences
 
 - Good: the host runs the shipping API surface.
+- Good: the Preview 11 terms that cover Preview 15 are event-based, so the 90-day clock of ADR-0008 and ADR-0009 no longer applies.
 - Good: no source change in the plugin; this ADR lands with the host-file change only. Logging IsSystemProvided() at startup is a possible later, separate change and is not decided here.
 - Accept: hosts must replace their Preview 10 files and the whole projection set at once.
 - Accept: the package source (`Tools` DLL copy) must not be built against or copied; only the NuGet
@@ -70,13 +85,15 @@ ADR-0009) and its distribution obligations stand.
 
 ### Confirmation
 
-Checks to be run (none has been run at the time of writing):
+The checks are listed here and their results are recorded before landing. Checks:
 
 - `VERSION.txt` names `0.99.107-preview.15`, DLL file version 1.0.16.107, cppwinrt 2.0.250303.5.
 - `winrt/base.h` `CPPWINRT_VERSION` is `"2.0.250303.5"` and generated headers carry the same string.
 - Build and tests of the plugin against the new host files through the verify skill.
 - The WinMIDI backend smoke on Windows 11 25H2 or later, if one exists in the repo; otherwise a device walk by the owner.
 - `grep -r "MidiResourceListEntry\|MidiSequencePlayer"` in plugin sources returns no use.
+
+TODO: replace this line with the verify results (check names, verdicts, stamp) before the branch is pushed.
 
 ### Pin note
 
