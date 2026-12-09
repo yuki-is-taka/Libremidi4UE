@@ -29,7 +29,7 @@ the change since Preview 10 is additions only, no removal (see the API delta bel
 [ADR-0008](adr-0008-windows-midi-services-preview10-host-supplied.md) (its version pin and its 90-day
 term) and [ADR-0009](adr-0009-in-box-windows-midi-services-baseline.md) (its decision 1, which names the
 Preview 10 pin, and its decision 5, which repeats the 90-day term). The rest of both ADRs and the
-distribution obligations of ADR-0008 stand.
+distribution obligations of ADR-0008 stand, with one exception it does not settle: the date fallback ADR-0008 carries (2027-01-15, as corrected by [ADR-0006](adr-0006-date-fallback-rationale-corrected.md); see the backlog) took its source from Preview 9's distribution window, which Preview 10's notes replaced ("These replace in whole the previous preview distribution terms"). Under the current terms (Preview 11 onward) that date is unsourced. ADR-0010 does NOT decide it; it is left for a later ADR (backlog row "Decide the date fallback ...").
 
 1. **Files.** `<Project>/ThirdParty/WindowsMidiServices/` takes `runtimes/win-x64/native/Windows.Devices.Midi2.dll`
    and `.pri` from the Preview 15 package into `Win64/bin`, and `ref/native/Windows.Devices.Midi2.winmd`
@@ -41,7 +41,7 @@ distribution obligations of ADR-0008 stand.
    This is not the command Preview 10's set was generated with: that set used `-in sdk` (the UAP contract set). That difference is why
    5 SDK impl headers (`impl/Windows.ApplicationModel.Background.0-2.h`, `impl/Windows.Devices.Sms.0-1.h`) gain legacy
    extension-contract types (`LegacySmsApiContract` `SmsDevice` types, `AlarmApplicationManager`, `AppBroadcastTrigger`); additions only.
-   The run emits the whole SDK projection (1434 files); the host set keeps the 165 files the Preview 10 set holds (same
+   The run emits the whole SDK projection (1434 files); the host set keeps the 165 generated files the Preview 10 set holds, plus the carried-over extension header (166 in all) (same
    scope: Midi2 plus its Foundation/Devices/Storage dependency closure; `WindowsMidiServicesAppSdkComExtensions.h` is not generated and carries over).
    Diff against the Preview 10 set after CRLF normalisation: every file present in both; `base.h` identical; only 25 files
    differ: 20 in the Midi2 namespaces (`Windows.Devices.Midi2`, `.Transports.Bluetooth/Network/Rtp`, `.Utilities.Sequencing`, with their
@@ -103,7 +103,7 @@ Results (2026-12-09, FLAGSHIP, Windows 11 build 26300.10248, where the API is no
   and `Libremidi4UE observer started: API=Windows MIDI Services Inputs=5 Outputs=5`, with no `StartObserver failed`.
 - WinMIDI backend smoke: none exists in the repo. The plugin's only automation test (`Timestamp.TicksToNs`) does not call Midi2, so
   opening ports, sending and receiving, and the raw COM path (`IMidiEndpointConnectionRaw`) are not run; they are left to an owner
-  device walk.
+  device walk (backlog row "Owner device walk on the Preview 15 runtime").
 - The grep returns no use, the libremidi submodule included.
 
 ### Pin note
@@ -113,4 +113,4 @@ The Tools release is tagged `inbox-preview-16` (12-07, Tools 0.99.108, "no API o
 
 ### Grep result (wrapper sources incl. libremidi submodule)
 
-`MidiSequencePlayer`, `MidiResourceListEntry`, `MidiCapabilityInquirySession`, Bluetooth Protocol: no use in `Plugins/Libremidi4UE/Source` (2026-12-09).
+Pattern run (2026-12-09): `git grep -n -E "MidiSequencePlayer|MidiResourceListEntry|MidiCapabilityInquirySession|MidiBluetooth"` in the plugin repo and, read-only, `git -C Source/ThirdParty/libremidi/libremidi grep -n -E` with the same pattern. Result: no use in `Source` nor in the libremidi submodule (the only hits in the plugin repo are this ADR's own text).
