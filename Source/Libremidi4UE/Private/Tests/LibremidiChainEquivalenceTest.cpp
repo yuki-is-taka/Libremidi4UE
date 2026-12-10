@@ -28,10 +28,20 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+// Third-party headers go inside THIRD_PARTY_INCLUDES like every wrapper include of libremidi: the
+// inline cmidi2 helpers this file instantiates trip C4702 (unreachable code) under UE's warning set.
+THIRD_PARTY_INCLUDES_START
+#if defined(__APPLE__) // see LibremidiEngineSubsystem.h: shadow Carbon's FVector during libremidi include (UE 5.8)
+#define FVector FVector_CarbonShadow_DoNotUse
+#endif
 #include <libremidi/libremidi.hpp>
 #include <libremidi/detail/conversion.hpp>
 #include <libremidi/detail/midi_stream_decoder.hpp>
 #include <libremidi/detail/ump_stream.hpp>
+#if defined(__APPLE__)
+#undef FVector
+#endif
+THIRD_PARTY_INCLUDES_END
 
 #include <chrono>
 #include <cstdint>
