@@ -37,16 +37,25 @@ it is an owner decision.
 
 - "Take upstream PR chain #289-#293 whole, mimic it until upstream merges, then return to upstream
   master + remaining fixes."
-- "Thal assumes the new Windows MIDI Services, WinMM fallback as upstream built it."
-- "The wrapper adopts upstream's Windows port identity as is (no shim, Ordinal stays 0-based, no
-  numeric shift)" (09:51Z 2026-12-09; the cleanest design, not backward compatibility).
+- 2026-12-09 09:51Z, in full: "いや、上流の見分け方をそのまま受け入れた上で、ラッパー側も上流の見分け方をそのまま受け入れる
+  べきだと思う。そこで数値のズレを起こすべきではない。むしろ結び直しを手動もしくは君がやることの方が、適切な形であると思う。
+  広報互換を求めるのではなく、設計が一番綺麗な形にするべきです、ここは。" ("広報互換" is the voice transcription of
+  後方互換, backward compatibility.) In English: accept upstream's way of telling ports apart, and the wrapper takes it
+  as is too (no shim, `Ordinal` stays the 0-based group); no numeric offset there; re-binding by hand, or done by
+  Claude, is the appropriate form; not backward compatibility, the cleanest design.
+- 2026-12-09 10:05Z: narrows the re-binding: it must work on any machine; saved rows re-bind from their saved values
+  (no per-machine hand edit of the saved configuration), and where that is impossible the result says so; Thal
+  assumes Windows MIDI Services on Windows; the WinMM fallback is upstream's, as upstream built it.
 - "Take #293's code but Libremidi4UE creates no virtual ports until microsoft/MIDI#1047 is fixed"
   (backlog row with that trigger).
-- Q1: fast-forward push of the fork branch, no fork pull request.
-- Q3: drop both fork SysEx units (cmidi2 SysEx7 bound `b698e1d` + `5159334`; SysEx7 reassembly
-  `7df360f` + `a3ad076`) for upstream's, record the differences, and add a backlog row "cmidi2
-  convert: count clamp + 1021..1024-byte refusal - upstream candidate (owner files)".
-- Q6: Mac is compile-only (the Mac gate); upstream's own macOS verification of #292 is noted as not
+- Q1 (2026-12-10, about 08:26 JST): fast-forward push of the fork branch, no fork pull request.
+- Q3 (2026-12-10 08:28 JST, "推奨で。", the recommended form): drop both fork SysEx units (cmidi2 SysEx7
+  bound `b698e1d` + `5159334`; SysEx7 reassembly `7df360f` + `a3ad076`) for upstream's, record the differences,
+  and add a backlog row "cmidi2 convert: count clamp + 1021..1024-byte refusal - upstream candidate (owner
+  files)". With the decision to take the chain whole, Q3 is the owner's ruling on how ADR-0003 rule 3 applies to
+  this drop (Amendments).
+- Q6 (2026-12-10 08:28 JST, "ビルドだけでいいかな。", the build is enough): Mac is compile-only (the Mac gate);
+  libremidi's own tests are not run on the Mac, and upstream's own macOS verification of #292 is noted as not
   run here.
 
 ## Considered options
@@ -73,14 +82,22 @@ take would itself be a new fork delta in exactly the area upstream is rewriting.
    direction: `port` = group 0..15, `client` = -1, `port_name` = the function block's name (the group
    terminal block's until discovery has all declared blocks), `display_name` =
    `<device> (Group n, <block>)` with n = group + 1. The wrapper passes it through: `PortHandle` and
-   `Ordinal` are the 0-based group, `ClientHandle` -1. No shim and no numeric shift. Saved bindings
-   are re-bound by the consumer from saved values (Thal: identity generation, exact legacy rule,
-   one-time re-save, recorded in its own ADR), never by hand edits.
+   `Ordinal` are the 0-based group, `ClientHandle` -1. No shim and no numeric shift (09:51Z). Saved
+   bindings are re-bound by the consumer from its saved values, on any machine and without a
+   per-machine hand edit of the saved configuration (10:05Z). A row its saved values cannot decide
+   stays unbound and is reported, and is then re-bound once by hand or by Claude, the form 09:51Z
+   names as appropriate. Thal does this under Thal ADR-0168
+   (`Plugins/Thal/Docs/decisions/adr-0168-saved-midi-port-identity-rematch.md`, on Thal `main` at
+   `c5ea1d2`: identity generation, an exact legacy rule, a one-time re-save); its stale Erae 2 rows
+   on the working machine are re-bound by Claude once after the pin bump.
 3. **No virtual ports.** #293's `open_virtual_port` and `virtual_endpoint_id` are compiled (the chain
    defines `LIBREMIDI_WINMIDI_HAS_VIRTUAL_DEVICE` unconditionally; compiling it out would be a fork
    patch) but Libremidi4UE never calls `open_virtual_port`, until microsoft/MIDI#1047 (service
    teardown deadlock on close) is fixed and the chain's `winmidi_virtual_smoke` passes on a host with
-   that fix. Review lens for every wrapper change: "does it add `open_virtual_port`?".
+   that fix. Review lens for every wrapper change: "does it add `open_virtual_port`?". The rule is
+   enforced by that review and by the comments at the wrapper's open calls only; no build or test
+   check catches a call. microsoft/MIDI#1047 is tracked weekly by the root project's `Scripts/watch`
+   task (p4 change 675).
 4. **Host file set.** The chain includes `WindowsMidiServicesAppSdkComExtensions_i.c` inside its
    `__has_include` guard on the `.h` (`winmidi/com.hpp`). The host set under
    `<Project>/ThirdParty/WindowsMidiServices/Win64/include/` gains that file, copied from the same
@@ -88,12 +105,16 @@ take would itself be a new fork delta in exactly the area upstream is rewriting.
    `WindowsMidiServices.Build.cs` stops the build with a `BuildException` naming the missing `_i.c`
    and its package when the `.h` is present without it. This is a p4-before-git step (the root
    project's "Order when both change" says git first): the p4 change is additive and unused by the
-   old pin, so it lands first; the pull request body carries `Requires p4 >= <change>`.
-5. **Pins and tags.** The fork tip is tagged `libremidi4ue-pin-20261209` (suffix `-a` on retry) at the
-   exact pushed SHA, pushed before the Libremidi4UE commit that pins it is pushed (rule 6).
+   old pin, so it landed first, as change 674 (submitted 2026-12-10); the pull request body carries
+   `Requires p4 >= 674`.
+5. **Pins and tags.** The fork branch `libremidi4ue` is pushed by fast-forward to `7c90e29` (Q1) and
+   its tip is tagged `libremidi4ue-pin-20261209` (suffix `-a` on retry) at the exact pushed SHA.
+   Rule 6's "pushed BEFORE the Libremidi4UE commit that pins it" is read as: the fork branch and the
+   tag are pushed before this Libremidi4UE branch is pushed. The pin commit (`667458d`) exists only
+   in the local clone until that push, so no remote names `7c90e29` before the tag does.
 6. **Accepted behaviour differences.** Every dropped unit's assertions are ported to Libremidi4UE
    automation tests (`Libremidi4UE.ChainEquivalence.*`) and run on every verify; where the chain
-   differs, the test asserts the chain's behaviour and names the difference. The differences D1-D13
+   differs, the test asserts the chain's behaviour and names the difference. The differences D1-D14
    and their evidence are in [audit-upstream-chain-2026-12.md](../audit-upstream-chain-2026-12.md);
    the ones with a user-visible effect: an output UMP keeps its own group (stamping the port's group
    moves to the caller; Thal does it at one choke point), a MIDI 1 reader's SysEx is capped at
@@ -105,29 +126,44 @@ take would itself be a new fork delta in exactly the area upstream is rewriting.
 
 ### Return trigger
 
-The chain's state is checked with `gh pr view` at every Libremidi4UE change that touches the pin and on
-the backlog row's date.
+The chain's state is watched daily by a cloud watcher (a scheduled agent that tracks the five PR heads,
+upstream `master` and upstream releases), and checked with `gh pr view` at every Libremidi4UE change that
+touches the pin and on the backlog row's date. The in-box ship of Windows MIDI Services and
+microsoft/MIDI#1047 are tracked weekly by the root project's `Scripts/watch` task (p4 change 675).
 
 | State of the chain | Action |
 |---|---|
 | #289-#293 all merged into `celtera/master` | Return: a new ADR; the submodule points at the upstream SHA (no fork tag needed for a celtera SHA); carry only remaining fork fixes (today none; the cmidi2 clamp only if the owner chooses to carry it); `LIBREMIDI4UE.md` removed or reduced to the carried list. |
 | #289-#292 merged, #293 still draft or open | Partial return: reference tree = upstream `master` + `upstream-pr/293` re-merged as the only delta; equality gate, audit and tag again. Libremidi4UE uses nothing from #293, so the owner may instead return to plain upstream `master` without #293. |
 | Any of #289-#292 closed unmerged, or rewritten with different content | Re-evaluate with the owner under rule 4; the existing pin tag stays valid; no automatic action. |
-| A recorded head SHA moved | Re-pin before the next pin bump and before a Libremidi4UE pull request that changes the pin merges; at once if the moved diff touches `winmidi/`, `ump_stream`, `conversion` or `midi_stream_decoder`. |
+| A recorded head SHA moved (reported by the cloud watcher) | Re-pin before the next pin bump and before a Libremidi4UE pull request that changes the pin merges; at once if the moved diff touches `winmidi/`, `ump_stream`, `conversion` or `midi_stream_decoder`. |
 | No movement | 2027-03-09 (three months, rule 4's interval): the owner re-evaluates (dated backlog row). |
+| Windows ships Windows MIDI Services in-box (reported by the root project's `Scripts/watch`) | Not a return of the pin: drop the app-local preload and the preview components per [ADR-0008](adr-0008-windows-midi-services-preview10-host-supplied.md) Removal plan steps 1-3 (the `.dll` and `.pri` leave the host project; the projection is regenerated from the in-box metadata or replaced by the SDK's own; the preload in `StartupModule` is removed) and [ADR-0006](adr-0006-date-fallback-rationale-corrected.md) item 3 (every preview component removed). Until then this ADR keeps the preload (Amendments, ADR-0008). Backlog row "In-box Windows MIDI Services". |
 
 ### Amendments
 
 - **Supersedes [ADR-0005](adr-0005-winmidi-input-group-addressing.md).** Its per-message verdict over a
   block's group range and its interim output rule no longer exist: a port is one group, the
   group-bearing set (MT 0x1-0x5, 0xD) is upstream's `ump_matches_group`, groupless and reserved types
-  are still not delivered to a group port, and explicit output UMPs keep their own group. Its
+  are still not delivered to a group port, the virtual input is a group-0 port instead of taking
+  every group (D14), and explicit output UMPs keep their own group. Its
   Confirmation (fork dispatch tests, probe rows) is replaced by `Libremidi4UE.ChainEquivalence.*`.
 - **Amends [ADR-0003](adr-0003-libremidi-fork-strategy.md)** rules 2 (the deferred in-box migration and
-  port model are taken from upstream now), 3 (the "tests survive the drop" clause is met by porting the
-  dropped units' assertions into Libremidi4UE's automation tests, not by a carried fork test commit),
-  4 (applied by owner decision, not by its trigger), 5 (recorded order, decision 7) and 8 ((q) and (p)
-  are dropped). Rules 1, 6, 7 and 9 stand.
+  port model are taken from upstream now), 3, 4 (applied by owner decision, not by its trigger),
+  5 (recorded order, decision 7) and 8 ((q) and (p) are dropped). Rules 1, 6, 7 and 9 stand. Rule 3
+  (drop-and-follow) is amended in four ways for this drop, by the owner's decision to take the chain
+  whole and his ruling Q3:
+  1. "The tests survive the drop" is met by porting the dropped units' assertions into Libremidi4UE's
+     automation tests (`Libremidi4UE.ChainEquivalence.*`), not by a carried fork test commit.
+  2. "Never in what they assert" is relaxed: where the chain differs by an accepted difference
+     (D1-D14), the ported check asserts the chain's behaviour and names the difference.
+  3. A unit that is not equivalent is dropped, instead of staying rebased onto upstream's fix with
+     only its difference: every unit with an accepted difference ((g)/(b), (d), (q), (p) and the
+     span-bounds tests) is dropped.
+  4. The units' probe rows are not part of the drop evidence: they were not re-run on the chain. The
+     evidence is the ported tests, libremidi's own unit tests and the audit; the hardware half is
+     the device walk owed after the merge (Confirmation). The same holds for rule 3's record in the
+     backlog rows (ADR-0003 Confirmation: "a unit is dropped only on rule 3's evidence").
 - **Amends [ADR-0009](adr-0009-in-box-windows-midi-services-baseline.md)** decision 3 (pin `0496dcd` ->
   `7c90e29`; the port-identity redesign it kept waiting is done by upstream's model) and
   [ADR-0008](adr-0008-windows-midi-services-preview10-host-supplied.md) decision 5 (the libremidi pin
@@ -147,7 +183,7 @@ the backlog row's date.
 - Accept: every saved Windows MIDI Services binding changes identity; consumers re-bind from saved
   values (Thal), and a row its saved values cannot decide is re-picked once.
 - Accept: the chain is open and #293 is a draft; heads can move (return trigger).
-- Accept: the differences D1-D13; `on_raw_data` sees a run of a port's group, not one message.
+- Accept: the differences D1-D14; `on_raw_data` sees a run of a port's group, not one message.
 - Accept: below Windows build 26200 the Windows MIDI Services backend is not offered and WinMM is used,
   exactly as upstream built it (owner decision: Thal assumes Windows MIDI Services).
 - Accept: Mac coverage of #292's CoreMIDI change is compile-only here.
@@ -157,15 +193,27 @@ the backlog row's date.
 
 ### Confirmation
 
-Checks (results recorded here before the pull request lands):
+Run before the merge (results recorded here; details in the audit, section 7):
 
 - The equality gate of decision 1 exits 0 (run 2026-12-10 on the local branch: diff exit 0, no
-  `ump_batch` file, `01d8ad5`, `2a193a4` and `0496dcd` are ancestors of `7c90e29`).
-- `git ls-remote --tags origin` on the fork lists `libremidi4ue-pin-20261209` at `7c90e29` before the
-  pin commit is pushed.
-- The chain's own libremidi tests with libremidi's CMake on Windows (MSVC) and once on the Mac, live
-  virtual tests off. Not run yet.
-- `verify -Git Plugins\Libremidi4UE`: builds the editor and game targets and runs
-  `Libremidi4UE.PortIdentity.*` and `Libremidi4UE.ChainEquivalence.*`. Not run yet.
+  `ump_batch` file, `01d8ad5`, `2a193a4` and `0496dcd` are ancestors of `7c90e29`); it is run again
+  before the fork push and the tag.
+- Windows builds, `MABOROSHIEditor` and `MABOROSHI` Win64 Development (2026-12-10): succeeded.
+- Automation, headless (2026-12-10): `Libremidi4UE.*` 10 of 10 passed (`PortIdentity.*`,
+  `ChainEquivalence.*`, `Timestamp.*`), `Thal.Midi*` 226 of 226 passed.
+- libremidi's own unit tests with its CMake on Windows (MSVC, header-only, live virtual tests off),
+  2026-12-10: 17 of 18 passed, 1 skipped (`winmidi_virtual_metadata_test`), 0 failed.
 - `git grep open_virtual_port Source/Libremidi4UE` finds only the comments that forbid it.
-- The owner's device walk on the new pin (Erae 2, Midi Fighter Twister, Push 3). Not run yet.
+- Before this branch is pushed: `git ls-remote --tags origin` on the fork lists
+  `libremidi4ue-pin-20261209` at `7c90e29` (decision 5).
+- verify: <to be filled at landing>
+
+Owed after the merge (not results of this record; each is tracked where named):
+
+- The Mac compile of the new pin, by the Mac gate after the merge: the gate pulls the default branch,
+  so it cannot build the pin earlier. Compile only (Q6); libremidi's tests are not run on the Mac.
+- The device walk on the new pin (Erae 2, Midi Fighter Twister, Push 3), by the owner and Claude:
+  backlog row "Owner device walk on the Preview 15 runtime".
+- The one-time re-bind of the stale Erae 2 rows by Claude: Thal ADR-0168, Thal backlog row
+  "adr-0168 owed on hardware".
+- All three are listed in the backlog row "Post-merge checks of the upstream-chain pin".
