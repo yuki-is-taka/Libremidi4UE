@@ -6,14 +6,15 @@
 // The assertions of the fork units dropped when the libremidi pin moved to upstream master plus PR
 // chain #289-#293 (ADR-0011), ported onto the chain's WinRT-free pieces so they run on every verify
 // and add no fork delta (ADR-0003 rule 3 as amended by ADR-0011: how a test reaches the code is
-// adapted, what it asserts is not). Sources of the ported assertions (fork commits, test files):
+// adapted; what it asserts changes only for an accepted difference, which the check names).
+// Sources of the ported assertions (fork commits, test files):
 //   312ae76  tests/unit/winmidi_ump_batch.cpp     -> InputDispatch
 //   d392388  tests/unit/winmidi_output_group.cpp  -> OutputGroup
 //   7681302  tests/unit/midi_stream_decoder.cpp   -> StreamBounds
 //   5159334  tests/unit/conversion.cpp            -> Cmidi2SysexBounds
 //   a3ad076  tests/unit/rawio.cpp                 -> Midi1SysexReassembly
 // Where the chain behaves differently by an ACCEPTED difference, the check asserts the chain's
-// behaviour and names the difference (D1..D13); the list with the reasons is in
+// behaviour and names the difference (D1..D14); the list with the reasons is in
 // Docs/audit-upstream-chain-2026-12.md. Every other check asserts what the fork's test asserted.
 //
 // InputDispatch drives libremidi::next_ump_group_run and midi2::input_state_machine exactly as the
@@ -145,8 +146,11 @@ namespace Libremidi4UEChainEquivalenceTest
 			Conf.timestamps = libremidi::timestamp_mode::Absolute;
 		}
 
-		// One service callback (Ns already in nanoseconds) on a port of group Group (-1 = unfiltered,
-		// a virtual port). Restates winmidi/session.hpp receive() at the pin, without the gate.
+		// One service callback (Ns already in nanoseconds) on a port of group Group. Restates
+		// winmidi/session.hpp receive() at the pin, without the gate. A negative Group exercises
+		// next_ump_group_run's own contract ("a negative group accepts all packets"); no winmidi path
+		// passes one at the pin: a port passes its group 0..15 and the virtual input passes 0
+		// (winmidi/midi_in.hpp, open_virtual_port, port_receiver(configuration, 0)).
 		void DispatchLikeWinmidiReceive(const FWords& Batch, int Group, uint64_t Ns = 1000)
 		{
 			std::span<const uint32_t> Words(Batch.data(), Batch.size());
@@ -212,7 +216,8 @@ bool FLibremidiChainInputDispatchTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("D1: on_raw_data once per run, with the whole run"), In.Raw.size() == 1 && In.Raw[0] == Words);
 	}
 
-	// SysEx7 batches of 4, 6, 8 and 10 words yield every packet in order, filtered or not.
+	// SysEx7 batches of 4, 6, 8 and 10 words yield every packet in order, on a group port and under
+	// the helper's negative-group contract.
 	for (const size_t Bytes : {size_t(9), size_t(17), size_t(23), size_t(29)})
 	{
 		for (const int Group : {-1, 0})
@@ -309,11 +314,21 @@ bool FLibremidiChainInputDispatchTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("groupless and reserved types are dropped on a group port"),
 			Filtered.Messages.size() == 1 && Filtered.Messages[0].data[0] == Mt2NoteOn(0) && Filtered.Raw.size() == 1);
 
+		// The helper's negative-group contract, not a winmidi port: every packet passes.
 		FInput Unfiltered;
 		Unfiltered.DispatchLikeWinmidiReceive(Words, -1);
-		TestTrue(TEXT("an unfiltered (virtual) port delivers all five"),
+		TestTrue(TEXT("next_ump_group_run with a negative group passes all five"),
 			Unfiltered.Messages.size() == 5 && Unfiltered.Type(0) == 0xF && Unfiltered.Type(1) == 0x0 &&
 			Unfiltered.Type(2) == 0x6 && Unfiltered.Type(3) == 0xE && Unfiltered.Type(4) == 0x2);
+
+		// D14: the virtual input is a group-0 port at the pin (open_virtual_port constructs
+		// port_receiver(configuration, 0), winmidi/midi_in.hpp), so it drops groupless and reserved
+		// types and every other group like any group-0 port; the fork's virtual input took every group.
+		FInput VirtualInput;
+		VirtualInput.DispatchLikeWinmidiReceive(Concat({Words, {Mt2NoteOn(1)}}), 0);
+		TestTrue(TEXT("D14: the virtual input (group 0) delivers only the group-0 note"),
+			VirtualInput.Messages.size() == 1 && VirtualInput.Messages[0].data[0] == Mt2NoteOn(0) &&
+			VirtualInput.Raw.size() == 1 && VirtualInput.Raw[0] == FWords{Mt2NoteOn(0)});
 	}
 
 	// Framing.
@@ -331,15 +346,17 @@ bool FLibremidiChainInputDispatchTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("NOOP padding is skipped on a group port"),
 			Filtered.Messages.size() == 2 && Filtered.Messages[0].data[0] == Mt2NoteOn(0, 60) && Filtered.Messages[1].data[0] == Mt2NoteOn(0, 61));
 
-		// D3: on an unfiltered (virtual) port on_bytes does not skip NOOP (MT 0x0): with ignore_timing
-		// off each NOOP word is delivered as a Utility message; with it on (libremidi's default) only the notes.
+		// D3, the helper's negative-group contract: next_ump_group_run hands NOOP (MT 0x0) to on_bytes,
+		// which delivers each NOOP word as a Utility message with ignore_timing off and only the notes
+		// with it on (libremidi's default). No winmidi port reaches this at the pin (none passes a
+		// negative group); on every winmidi port NOOP padding is skipped, as checked just above.
 		FInput Unfiltered;
 		Unfiltered.DispatchLikeWinmidiReceive(Padded, -1);
-		TestEqual(TEXT("D3: NOOPs reach an unfiltered port when timing is not ignored"), static_cast<int64>(Unfiltered.Messages.size()), static_cast<int64>(6));
+		TestEqual(TEXT("D3: with a negative group NOOPs reach on_bytes when timing is not ignored"), static_cast<int64>(Unfiltered.Messages.size()), static_cast<int64>(6));
 		FInput UnfilteredIgnoreTiming;
 		UnfilteredIgnoreTiming.Conf.ignore_timing = true;
 		UnfilteredIgnoreTiming.DispatchLikeWinmidiReceive(Padded, -1);
-		TestEqual(TEXT("D3: with ignore_timing only the two notes"), static_cast<int64>(UnfilteredIgnoreTiming.Messages.size()), static_cast<int64>(2));
+		TestEqual(TEXT("D3: with a negative group and ignore_timing only the two notes"), static_cast<int64>(UnfilteredIgnoreTiming.Messages.size()), static_cast<int64>(2));
 	}
 	{
 		FInput In;
