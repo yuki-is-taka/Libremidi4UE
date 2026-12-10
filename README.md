@@ -176,7 +176,9 @@ groups of its function blocks once the service has discovered all of them, its g
 group 0 when the endpoint describes no block. The ports of one endpoint share `ContainerId` and `DeviceId` (the
 endpoint device ID) and differ by `PortHandle` (the group, 0..15) and their names: `PortName` is the block name and
 `DisplayName` is `<device> (Group n, <block name>)` with n = group + 1. `ClientHandle` is -1; a serialized port with
-`ClientHandle` 0 comes from the earlier terminal-block identity and does not open (ADR-0011).
+`ClientHandle` 0 comes from the earlier terminal-block identity and does not open (ADR-0011). On such a group port
+`SendUmpMessage` and `SendRawUmpMessage` send each UMP with its own group, never the port's, so callers put the
+port's group (`PortHandle`) on every group-bearing packet they send.
 
 ### Reconnection: FindClosestPort
 
