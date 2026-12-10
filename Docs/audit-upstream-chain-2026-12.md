@@ -178,7 +178,7 @@ Run before the merge (2026-12-10, branch `pin/upstream-chain-289-293`, root tree
   `Thal.Midi*`: 226 of 226. Test sources at that run, sha256 of the committed (LF) content:
   `LibremidiChainEquivalenceTest.cpp` `1d48455cfbac14b062b1b4322a0ebae4a232313e44d6981129d2cd1d6c1bc73c`,
   `LibremidiPortIdentityTest.cpp` `99944b94dcb3739f6798924b34af2f8019c7fe0a59636a8160f71006101b3123`.
-- verify: <to be filled at landing>
+- verify (`Invoke-Verify.ps1 -Git Plugins/Libremidi4UE`): run on the head of this change before it is pushed; the result is in the pull request body (recording it here would change the verified tree).
 
 Owed after the merge (tracked in the backlog, not added here):
 

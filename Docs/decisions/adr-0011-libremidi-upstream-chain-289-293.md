@@ -1,7 +1,7 @@
 ---
 description: The libremidi pin becomes upstream master plus the open upstream PR chain #289-#293 taken whole (the fork's own units are dropped), mimicked until upstream merges it; the wrapper adopts upstream's Windows MIDI Services port identity as is; no virtual ports until microsoft/MIDI#1047 is fixed; the host file set gains the COM extension _i.c
 type: decision
-status: proposed
+status: accepted
 updated: 2026-12-10
 supersedes: adr-0005
 amends: adr-0003, adr-0008, adr-0009, adr-0010
@@ -9,8 +9,9 @@ amends: adr-0003, adr-0008, adr-0009, adr-0010
 
 # ADR-0011: Take the upstream libremidi PR chain #289-#293 whole and adopt its port identity
 
-Status note: `proposed` until the Libremidi4UE pull request that carries it lands; the Confirmation
-results below are recorded before that (the checks have not been run when this text was written).
+Status note: accepted with the Libremidi4UE pull request that carries it. Confirmation records the
+checks run before the merge; the checks owed after the merge are named there and tracked in the backlog,
+not recorded in this ADR.
 
 ## Context and problem statement
 
@@ -203,10 +204,12 @@ Run before the merge (results recorded here; details in the audit, section 7):
   `ChainEquivalence.*`, `Timestamp.*`), `Thal.Midi*` 226 of 226 passed.
 - libremidi's own unit tests with its CMake on Windows (MSVC, header-only, live virtual tests off),
   2026-12-10: 17 of 18 passed, 1 skipped (`winmidi_virtual_metadata_test`), 0 failed.
-- `git grep open_virtual_port Source/Libremidi4UE` finds only the comments that forbid it.
+- `git grep open_virtual_port Source/Libremidi4UE` finds only comments: the two that forbid it
+  (`LibremidiInput.cpp`, `LibremidiOutput.cpp`) and two in `LibremidiChainEquivalenceTest.cpp` that
+  describe the chain's virtual input (D14); no call.
 - Before this branch is pushed: `git ls-remote --tags origin` on the fork lists
   `libremidi4ue-pin-20261209` at `7c90e29` (decision 5).
-- verify: <to be filled at landing>
+- verify (`Invoke-Verify.ps1 -Git Plugins/Libremidi4UE`): run on the head of this change before it is pushed; the result is in the pull request body (recording it here would change the verified tree).
 
 Owed after the merge (not results of this record; each is tracked where named):
 
