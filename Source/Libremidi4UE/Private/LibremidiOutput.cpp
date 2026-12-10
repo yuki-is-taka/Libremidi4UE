@@ -137,6 +137,9 @@ bool ULibremidiOutput::OpenOutput(const FLibremidiOutputInfo& PortInfo)
 	libremidi::output_port Port;
 	static_cast<libremidi::port_information&>(Port) = PortInfo.GetPort();
 	UE_LOG(LogLibremidi4UE, Log, TEXT("LibremidiOutput OpenOutput: %s"), UTF8_TO_TCHAR(Port.display_name.c_str()));
+	// Ports are only ever opened with open_port. open_virtual_port is never called: libremidi's
+	// Windows MIDI Services virtual ports (upstream #293) can deadlock the MIDI service on close
+	// (microsoft/MIDI#1047). ADR-0011 decision 3; backlog row "Create WinMIDI virtual ports".
 	try
 	{
 		const stdx::error Result = MidiOut->open_port(Port);

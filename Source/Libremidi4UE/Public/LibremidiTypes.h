@@ -264,7 +264,7 @@ struct LIBREMIDI4UE_API FLibremidiPortInfo
 	/**
 	 * Returns a deterministic per-device port ordinal for stable merge ordering.
 	 * When constructed from a live port, this is computed via API-specific logic
-	 * (CoreMIDI entity index, WinMIDI terminal block number, ALSA packed sub/port, etc.).
+	 * (CoreMIDI entity index, Windows MIDI Services UMP group 0..15, ALSA packed sub/port, etc.).
 	 * When deserialized, returns the cached value.
 	 */
 	int32 GetOrdinal() const { return Ordinal; }

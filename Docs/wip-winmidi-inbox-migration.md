@@ -11,6 +11,10 @@ updated: 2026-10-03
 
 > **Update (2026-10-06):** [adr-0009](decisions/adr-0009-in-box-windows-midi-services-baseline.md) makes the in-box port the baseline on `main` and retires the RC4 path; the branch `preview/winmidi-inbox` is merged into `main`. Version pin later moved to Preview 15 by [adr-0010](decisions/adr-0010-windows-midi-services-preview15-locked-api.md).
 
+> **Replaced (2026-12-10):** the fork's in-box port and the port-identity questions of this document are replaced by
+> upstream PR chain #289-#293 (#289 in-box runtime, #290 endpoint + group + direction ports), taken whole per
+> [adr-0011](decisions/adr-0011-libremidi-upstream-chain-289-293.md); the wrapper adopts that identity as is.
+
 > **Status**: Investigation for the in-box migration and the port-identity redesign. Not a design.
 > The 2026-10 UMP fix batch is decided and designed elsewhere (§1).
 > **Scope**: Libremidi4UE's `Source/ThirdParty/WindowsMidiServices` projection + the `winmidi`

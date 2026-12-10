@@ -143,7 +143,7 @@ FLibremidiPortInfo::FMatchResult FLibremidiPortInfo::FindClosestPort(
 //   CoreMIDI:     Reverse-lookup endpoint → device, then flat ordinal
 //                 across all entities (handles multi-entity devices like
 //                 Launchpad Pro MK3: 3 entities × 1 port each)
-//   WinMIDI:      MidiGroupTerminalBlock::Number() (1-based, hardware-defined)
+//   WinMIDI:      UMP group index 0..15 (Port.port; 0-based, ADR-0011)
 //   ALSA Raw:     Subdevice number extracted from packed port handle
 //   ALSA Seq:     Seq port number extracted from packed port handle
 //   Others:       Fall back to raw port handle value
@@ -231,7 +231,9 @@ int32 FLibremidiPortInfo::ComputeOrdinalFromNative(const libremidi::port_informa
 #endif
 
 	case WINDOWS_MIDI_SERVICES:
-		// MidiGroupTerminalBlock::Number() — 1-based terminal block ordinal
+		// The UMP group, 0..15 (0-based). libremidi's winmidi observer makes one port per
+		// endpoint, group and direction, stores the group in Port.port and sets client = -1.
+		// Adopted as is: no shift, no shim (ADR-0011).
 		return static_cast<int32>(Port.port);
 
 	case ALSA_RAW:
