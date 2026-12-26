@@ -5,6 +5,7 @@
 #include "Libremidi4UELog.h"
 #include "LibremidiSettings.h"
 #include "LibremidiExceptionGuard.h"
+#include "Async/Async.h"
 
 void ULibremidiEngineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -202,21 +203,24 @@ void ULibremidiEngineSubsystem::StartObserver()
 	Config.track_hardware = Settings->bTrackHardware;
 	Config.track_virtual = Settings->bTrackVirtual;
 	Config.track_any = Settings->bTrackAny;
-	Config.input_added = [this](const libremidi::input_port& Port)
+	// Each callback carries the generation this observer is built under, so a callback of this
+	// observer that is still running after StopObserver returned is recognised as stale.
+	const uint32 Generation = ObserverGeneration.load();
+	Config.input_added = [this, Generation](const libremidi::input_port& Port)
 	{
-		HandleInputPortAdded(Port);
+		HandleInputPortAdded(Port, Generation);
 	};
-	Config.input_removed = [this](const libremidi::input_port& Port)
+	Config.input_removed = [this, Generation](const libremidi::input_port& Port)
 	{
-		HandleInputPortRemoved(Port);
+		HandleInputPortRemoved(Port, Generation);
 	};
-	Config.output_added = [this](const libremidi::output_port& Port)
+	Config.output_added = [this, Generation](const libremidi::output_port& Port)
 	{
-		HandleOutputPortAdded(Port);
+		HandleOutputPortAdded(Port, Generation);
 	};
-	Config.output_removed = [this](const libremidi::output_port& Port)
+	Config.output_removed = [this, Generation](const libremidi::output_port& Port)
 	{
-		HandleOutputPortRemoved(Port);
+		HandleOutputPortRemoved(Port, Generation);
 	};
 
 	// libremidi (and the C++/WinRT behind its Windows MIDI Services backend) reports failure by
@@ -244,6 +248,7 @@ void ULibremidiEngineSubsystem::StartObserver()
 void ULibremidiEngineSubsystem::StopObserver()
 {
 	UE_LOG(LogLibremidi4UE, Log, TEXT("LibremidiEngineSubsystem StopObserver start."));
+	++ObserverGeneration;
 	Observer.Reset();
 	UE_LOG(LogLibremidi4UE, Log, TEXT("LibremidiEngineSubsystem StopObserver complete."));
 }
@@ -322,30 +327,70 @@ void ULibremidiEngineSubsystem::HandleSettingsChanged(UObject* SettingsObject, F
 }
 #endif // WITH_EDITOR
 
-void ULibremidiEngineSubsystem::HandleInputPortAdded(const libremidi::input_port& Port)
+// libremidi calls the observer callbacks on its own watcher thread, while consumers add and remove
+// their handlers on the game thread, and multicast delegates are not thread-safe. A port change that
+// arrives off the game thread is therefore handed to the game thread and broadcast there; one that
+// arrives on it (an observer that reports its ports while it is built) is broadcast at once. A change
+// of an observer that was stopped (a backend switch, Deinitialize) reaches nobody, whether it was still
+// queued or its callback was still running when the observer went (Generation is the one the reporting
+// observer was built under), and so does one still queued when the subsystem is destroyed: after a
+// restart the consumers re-read the ports of the new observer, and a late change of the old one would
+// put a stale port back.
+void ULibremidiEngineSubsystem::BroadcastOnGameThread(uint32 Generation, TUniqueFunction<void(ULibremidiEngineSubsystem&)> Broadcast)
 {
-	FLibremidiInputInfo PortInfo(Port);
-	OnInputPortAdded.Broadcast(PortInfo);
-	OnInputPortAddedNative.Broadcast(PortInfo);
+	if (ObserverGeneration.load() != Generation)
+	{
+		return;
+	}
+	if (IsInGameThread())
+	{
+		Broadcast(*this);
+		return;
+	}
+
+	AsyncTask(ENamedThreads::GameThread,
+		[WeakThis = TWeakObjectPtr<ULibremidiEngineSubsystem>(this), Generation, Broadcast = MoveTemp(Broadcast)]() mutable
+		{
+			ULibremidiEngineSubsystem* Self = WeakThis.Get();
+			if (Self && Self->ObserverGeneration.load() == Generation)
+			{
+				Broadcast(*Self);
+			}
+		});
 }
 
-void ULibremidiEngineSubsystem::HandleInputPortRemoved(const libremidi::input_port& Port)
+void ULibremidiEngineSubsystem::HandleInputPortAdded(const libremidi::input_port& Port, uint32 Generation)
 {
-	FLibremidiInputInfo PortInfo(Port);
-	OnInputPortRemoved.Broadcast(PortInfo);
-	OnInputPortRemovedNative.Broadcast(PortInfo);
+	BroadcastOnGameThread(Generation, [PortInfo = FLibremidiInputInfo(Port)](ULibremidiEngineSubsystem& Self)
+	{
+		Self.OnInputPortAdded.Broadcast(PortInfo);
+		Self.OnInputPortAddedNative.Broadcast(PortInfo);
+	});
 }
 
-void ULibremidiEngineSubsystem::HandleOutputPortAdded(const libremidi::output_port& Port)
+void ULibremidiEngineSubsystem::HandleInputPortRemoved(const libremidi::input_port& Port, uint32 Generation)
 {
-	FLibremidiOutputInfo PortInfo(Port);
-	OnOutputPortAdded.Broadcast(PortInfo);
-	OnOutputPortAddedNative.Broadcast(PortInfo);
+	BroadcastOnGameThread(Generation, [PortInfo = FLibremidiInputInfo(Port)](ULibremidiEngineSubsystem& Self)
+	{
+		Self.OnInputPortRemoved.Broadcast(PortInfo);
+		Self.OnInputPortRemovedNative.Broadcast(PortInfo);
+	});
 }
 
-void ULibremidiEngineSubsystem::HandleOutputPortRemoved(const libremidi::output_port& Port)
+void ULibremidiEngineSubsystem::HandleOutputPortAdded(const libremidi::output_port& Port, uint32 Generation)
 {
-	FLibremidiOutputInfo PortInfo(Port);
-	OnOutputPortRemoved.Broadcast(PortInfo);
-	OnOutputPortRemovedNative.Broadcast(PortInfo);
+	BroadcastOnGameThread(Generation, [PortInfo = FLibremidiOutputInfo(Port)](ULibremidiEngineSubsystem& Self)
+	{
+		Self.OnOutputPortAdded.Broadcast(PortInfo);
+		Self.OnOutputPortAddedNative.Broadcast(PortInfo);
+	});
+}
+
+void ULibremidiEngineSubsystem::HandleOutputPortRemoved(const libremidi::output_port& Port, uint32 Generation)
+{
+	BroadcastOnGameThread(Generation, [PortInfo = FLibremidiOutputInfo(Port)](ULibremidiEngineSubsystem& Self)
+	{
+		Self.OnOutputPortRemoved.Broadcast(PortInfo);
+		Self.OnOutputPortRemovedNative.Broadcast(PortInfo);
+	});
 }

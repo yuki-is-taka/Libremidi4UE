@@ -8,6 +8,8 @@
 #include "LibremidiOutput.h"
 #include "LibremidiTypes.h"
 
+#include <atomic>
+
 THIRD_PARTY_INCLUDES_START
 #if defined(__APPLE__)
 // UE 5.8: Carbon's NumberFormatting.h (pulled in transitively by CoreMIDI -> CoreServices ->
@@ -76,6 +78,9 @@ public:
 
 	FOnLibremidiObserverRestartedNative OnObserverRestartedNative;
 
+	// The port-change delegates below are broadcast on the game thread (a change libremidi reports on
+	// its watcher thread is queued there; a change of an observer stopped before it ran is dropped).
+
 	UPROPERTY(BlueprintAssignable, Category = "MIDI|Observer")
 	FOnLibremidiInputPortChanged OnInputPortAdded;
 
@@ -97,19 +102,25 @@ public:
 	FOnLibremidiOutputPortChangedNative OnOutputPortRemovedNative;
 
 private:
+	friend struct FLibremidiEngineSubsystemTestAccess;
+
 	void StartObserver();
 	void StopObserver();
 	void LogObserverInfo() const;
 #if WITH_EDITOR
 	void HandleSettingsChanged(UObject* SettingsObject, struct FPropertyChangedEvent& PropertyChangedEvent);
 #endif
-	void HandleInputPortAdded(const libremidi::input_port& Port);
-	void HandleInputPortRemoved(const libremidi::input_port& Port);
-	void HandleOutputPortAdded(const libremidi::output_port& Port);
-	void HandleOutputPortRemoved(const libremidi::output_port& Port);
+	void BroadcastOnGameThread(uint32 Generation, TUniqueFunction<void(ULibremidiEngineSubsystem&)> Broadcast);
+	// Generation: the observer generation the reporting observer was built under.
+	void HandleInputPortAdded(const libremidi::input_port& Port, uint32 Generation);
+	void HandleInputPortRemoved(const libremidi::input_port& Port, uint32 Generation);
+	void HandleOutputPortAdded(const libremidi::output_port& Port, uint32 Generation);
+	void HandleOutputPortRemoved(const libremidi::output_port& Port, uint32 Generation);
 
 private:
 	TUniquePtr<libremidi::observer> Observer;
+	/** Bumped each time the observer is stopped; a port change queued for the game thread under an older value is dropped. */
+	std::atomic<uint32> ObserverGeneration{0};
 #if WITH_EDITOR
 	FDelegateHandle SettingsChangedHandle;
 #endif
