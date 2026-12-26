@@ -25,7 +25,7 @@ libremidi is carried as a git submodule from a fork, [yuki-is-taka/libremidi](ht
 
 - **MIDI 1.0 and MIDI 2.0 (UMP)** — Dual-protocol support with separate message types, no runtime branching
 - **Cross-platform** — Windows (WinMM + Windows MIDI Services), macOS (CoreMIDI), Linux (ALSA)
-- **Hotplug detection** — Automatic device discovery with add/remove delegates
+- **Hotplug detection** — Automatic device discovery with add/remove delegates, broadcast on the game thread
 - **Blueprint-ready** — All core types, enums, and subsystem methods exposed to Blueprints
 - **Engine Subsystem** — `ULibremidiEngineSubsystem` manages the observer lifecycle and port tracking
 - **Editor Settings** — Backend API and protocol configurable via Project Settings > Plugins > Libremidi4UE

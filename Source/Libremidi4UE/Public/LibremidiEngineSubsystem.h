@@ -105,6 +105,7 @@ private:
 #if WITH_EDITOR
 	void HandleSettingsChanged(UObject* SettingsObject, struct FPropertyChangedEvent& PropertyChangedEvent);
 #endif
+	void BroadcastOnGameThread(TUniqueFunction<void(ULibremidiEngineSubsystem&)> Broadcast);
 	void HandleInputPortAdded(const libremidi::input_port& Port);
 	void HandleInputPortRemoved(const libremidi::input_port& Port);
 	void HandleOutputPortAdded(const libremidi::output_port& Port);
