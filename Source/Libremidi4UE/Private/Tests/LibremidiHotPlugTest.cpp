@@ -8,7 +8,9 @@
 // handlers on the game thread; multicast delegates are not thread-safe, so a broadcast must never
 // run off the game thread. The test calls the four port-change handlers from a worker thread, the
 // way the watcher does, on a subsystem that was never initialized (no observer, no device, no MIDI
-// service), then lets the game thread run what was handed to it.
+// service), then lets the game thread run what was handed to it. Two more tests pin that a change
+// made on the game thread is broadcast at once, and that a change of an observer stopped before the
+// game thread got to it is dropped.
 //
 // Registered under "Libremidi4UE.HotPlug.*".
 
@@ -21,8 +23,8 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/Package.h"
+#include "Misc/ScopeLock.h"
 
-#include <atomic>
 #include <string>
 
 struct FLibremidiEngineSubsystemTestAccess
@@ -42,6 +44,10 @@ struct FLibremidiEngineSubsystemTestAccess
 	static void OutputRemoved(ULibremidiEngineSubsystem& Subsystem, const libremidi::output_port& Port)
 	{
 		Subsystem.HandleOutputPortRemoved(Port);
+	}
+	static void StopObserver(ULibremidiEngineSubsystem& Subsystem)
+	{
+		Subsystem.StopObserver();
 	}
 };
 
@@ -66,6 +72,50 @@ namespace Libremidi4UEHotPlugTest
 	}
 }
 
+namespace Libremidi4UEHotPlugTest
+{
+	// Records each broadcast as "in+", "in-", "out+" or "out-", and whether it ran off the game thread.
+	struct FRecorder
+	{
+		FCriticalSection Lock;
+		TArray<FString> Events;
+		int32 OffTheGameThread = 0;
+		FDelegateHandle Handles[4];
+		ULibremidiEngineSubsystem& Subsystem;
+
+		explicit FRecorder(ULibremidiEngineSubsystem& InSubsystem) : Subsystem(InSubsystem)
+		{
+			Handles[0] = Subsystem.OnInputPortAddedNative.AddLambda([this](const FLibremidiInputInfo&) { Add(TEXT("in+")); });
+			Handles[1] = Subsystem.OnInputPortRemovedNative.AddLambda([this](const FLibremidiInputInfo&) { Add(TEXT("in-")); });
+			Handles[2] = Subsystem.OnOutputPortAddedNative.AddLambda([this](const FLibremidiOutputInfo&) { Add(TEXT("out+")); });
+			Handles[3] = Subsystem.OnOutputPortRemovedNative.AddLambda([this](const FLibremidiOutputInfo&) { Add(TEXT("out-")); });
+		}
+		~FRecorder()
+		{
+			Subsystem.OnInputPortAddedNative.Remove(Handles[0]);
+			Subsystem.OnInputPortRemovedNative.Remove(Handles[1]);
+			Subsystem.OnOutputPortAddedNative.Remove(Handles[2]);
+			Subsystem.OnOutputPortRemovedNative.Remove(Handles[3]);
+		}
+		void Add(const TCHAR* Event)
+		{
+			FScopeLock Guard(&Lock);
+			Events.Add(Event);
+			OffTheGameThread += IsInGameThread() ? 0 : 1;
+		}
+		FString Sequence()
+		{
+			FScopeLock Guard(&Lock);
+			return FString::Join(Events, TEXT(" "));
+		}
+	};
+
+	static void RunGameThreadTasks()
+	{
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLibremidiHotPlugGameThreadTest,
 	"Libremidi4UE.HotPlug.PortChangesAreBroadcastOnTheGameThread",
 	Libremidi4UEHotPlugTest::Flags)
@@ -75,23 +125,7 @@ bool FLibremidiHotPlugGameThreadTest::RunTest(const FString& Parameters)
 	using namespace Libremidi4UEHotPlugTest;
 
 	TStrongObjectPtr<ULibremidiEngineSubsystem> Subsystem(NewObject<ULibremidiEngineSubsystem>(GetTransientPackage()));
-
-	std::atomic<int32> Calls{0};
-	std::atomic<int32> CallsOffTheGameThread{0};
-	auto Record = [&Calls, &CallsOffTheGameThread]()
-	{
-		++Calls;
-		if (!IsInGameThread())
-		{
-			++CallsOffTheGameThread;
-		}
-	};
-
-	const FDelegateHandle InAdded = Subsystem->OnInputPortAddedNative.AddLambda([&Record](const FLibremidiInputInfo&) { Record(); });
-	const FDelegateHandle InRemoved = Subsystem->OnInputPortRemovedNative.AddLambda([&Record](const FLibremidiInputInfo&) { Record(); });
-	const FDelegateHandle OutAdded = Subsystem->OnOutputPortAddedNative.AddLambda([&Record](const FLibremidiOutputInfo&) { Record(); });
-	const FDelegateHandle OutRemoved = Subsystem->OnOutputPortRemovedNative.AddLambda([&Record](const FLibremidiOutputInfo&) { Record(); });
-
+	FRecorder Recorder(*Subsystem);
 	const libremidi::input_port In = MakePort<libremidi::input_port>("Keys");
 	const libremidi::output_port Out = MakePort<libremidi::output_port>("Lights");
 	ULibremidiEngineSubsystem* Raw = Subsystem.Get();
@@ -104,17 +138,57 @@ bool FLibremidiHotPlugGameThreadTest::RunTest(const FString& Parameters)
 		FLibremidiEngineSubsystemTestAccess::OutputAdded(*Raw, Out);
 		FLibremidiEngineSubsystemTestAccess::OutputRemoved(*Raw, Out);
 	}).Wait();
+	RunGameThreadTasks();
 
-	// Run what the worker handed to the game thread.
-	FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	TestEqual(TEXT("The four port changes reached the handlers in the order they happened"), Recorder.Sequence(), FString(TEXT("in+ in- out+ out-")));
+	TestEqual(TEXT("No port change was broadcast off the game thread"), Recorder.OffTheGameThread, 0);
+	return true;
+}
 
-	TestEqual(TEXT("All four port changes reached the handlers"), Calls.load(), 4);
-	TestEqual(TEXT("No port change was broadcast off the game thread"), CallsOffTheGameThread.load(), 0);
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLibremidiHotPlugGameThreadAtOnceTest,
+	"Libremidi4UE.HotPlug.PortChangesOnTheGameThreadAreBroadcastAtOnce",
+	Libremidi4UEHotPlugTest::Flags)
 
-	Subsystem->OnInputPortAddedNative.Remove(InAdded);
-	Subsystem->OnInputPortRemovedNative.Remove(InRemoved);
-	Subsystem->OnOutputPortAddedNative.Remove(OutAdded);
-	Subsystem->OnOutputPortRemovedNative.Remove(OutRemoved);
+bool FLibremidiHotPlugGameThreadAtOnceTest::RunTest(const FString& Parameters)
+{
+	using namespace Libremidi4UEHotPlugTest;
+
+	// An observer that reports its ports while it is built calls back on the game thread; those
+	// changes reach the handlers before the call returns, as they always have.
+	TStrongObjectPtr<ULibremidiEngineSubsystem> Subsystem(NewObject<ULibremidiEngineSubsystem>(GetTransientPackage()));
+	FRecorder Recorder(*Subsystem);
+	FLibremidiEngineSubsystemTestAccess::InputAdded(*Subsystem, MakePort<libremidi::input_port>("Keys"));
+
+	TestEqual(TEXT("A port change made on the game thread reached the handler before the call returned"), Recorder.Sequence(), FString(TEXT("in+")));
+	RunGameThreadTasks();
+	TestEqual(TEXT("It reached the handler once"), Recorder.Sequence(), FString(TEXT("in+")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLibremidiHotPlugStoppedObserverTest,
+	"Libremidi4UE.HotPlug.PortChangesOfAStoppedObserverReachNobody",
+	Libremidi4UEHotPlugTest::Flags)
+
+bool FLibremidiHotPlugStoppedObserverTest::RunTest(const FString& Parameters)
+{
+	using namespace Libremidi4UEHotPlugTest;
+
+	// A change the old observer reported is still waiting for the game thread when the observer is
+	// stopped (a backend switch in Project Settings, or Deinitialize). Delivered after the restart, it
+	// would put a port of the old backend back after the consumers have re-read the new one.
+	TStrongObjectPtr<ULibremidiEngineSubsystem> Subsystem(NewObject<ULibremidiEngineSubsystem>(GetTransientPackage()));
+	FRecorder Recorder(*Subsystem);
+	const libremidi::input_port In = MakePort<libremidi::input_port>("Keys");
+	ULibremidiEngineSubsystem* Raw = Subsystem.Get();
+
+	Async(EAsyncExecution::Thread, [Raw, In]()
+	{
+		FLibremidiEngineSubsystemTestAccess::InputAdded(*Raw, In);
+	}).Wait();
+	FLibremidiEngineSubsystemTestAccess::StopObserver(*Subsystem);
+	RunGameThreadTasks();
+
+	TestEqual(TEXT("A change of the stopped observer reached no handler"), Recorder.Sequence(), FString());
 	return true;
 }
 
