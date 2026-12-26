@@ -27,23 +27,33 @@
 
 #include <string>
 
+// Calls the handlers as an observer's callbacks do. Without a generation, the call stands for the
+// observer that is running now.
 struct FLibremidiEngineSubsystemTestAccess
 {
+	static uint32 Generation(const ULibremidiEngineSubsystem& Subsystem)
+	{
+		return Subsystem.ObserverGeneration.load();
+	}
 	static void InputAdded(ULibremidiEngineSubsystem& Subsystem, const libremidi::input_port& Port)
 	{
-		Subsystem.HandleInputPortAdded(Port);
+		InputAddedUnder(Subsystem, Port, Generation(Subsystem));
+	}
+	static void InputAddedUnder(ULibremidiEngineSubsystem& Subsystem, const libremidi::input_port& Port, uint32 ObserverGeneration)
+	{
+		Subsystem.HandleInputPortAdded(Port, ObserverGeneration);
 	}
 	static void InputRemoved(ULibremidiEngineSubsystem& Subsystem, const libremidi::input_port& Port)
 	{
-		Subsystem.HandleInputPortRemoved(Port);
+		Subsystem.HandleInputPortRemoved(Port, Generation(Subsystem));
 	}
 	static void OutputAdded(ULibremidiEngineSubsystem& Subsystem, const libremidi::output_port& Port)
 	{
-		Subsystem.HandleOutputPortAdded(Port);
+		Subsystem.HandleOutputPortAdded(Port, Generation(Subsystem));
 	}
 	static void OutputRemoved(ULibremidiEngineSubsystem& Subsystem, const libremidi::output_port& Port)
 	{
-		Subsystem.HandleOutputPortRemoved(Port);
+		Subsystem.HandleOutputPortRemoved(Port, Generation(Subsystem));
 	}
 	static void StopObserver(ULibremidiEngineSubsystem& Subsystem)
 	{
@@ -189,6 +199,19 @@ bool FLibremidiHotPlugStoppedObserverTest::RunTest(const FString& Parameters)
 	RunGameThreadTasks();
 
 	TestEqual(TEXT("A change of the stopped observer reached no handler"), Recorder.Sequence(), FString());
+
+	// A callback of the old observer that was still running when StopObserver returned (the Windows
+	// MIDI Services observer does not wait for one) reports its change after the stop, under the
+	// generation the old observer was built with.
+	const uint32 OldGeneration = FLibremidiEngineSubsystemTestAccess::Generation(*Subsystem);
+	FLibremidiEngineSubsystemTestAccess::StopObserver(*Subsystem);
+	Async(EAsyncExecution::Thread, [Raw, In, OldGeneration]()
+	{
+		FLibremidiEngineSubsystemTestAccess::InputAddedUnder(*Raw, In, OldGeneration);
+	}).Wait();
+	RunGameThreadTasks();
+
+	TestEqual(TEXT("A change reported by the stopped observer after the stop reached no handler"), Recorder.Sequence(), FString());
 	return true;
 }
 

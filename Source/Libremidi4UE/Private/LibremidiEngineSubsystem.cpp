@@ -203,21 +203,24 @@ void ULibremidiEngineSubsystem::StartObserver()
 	Config.track_hardware = Settings->bTrackHardware;
 	Config.track_virtual = Settings->bTrackVirtual;
 	Config.track_any = Settings->bTrackAny;
-	Config.input_added = [this](const libremidi::input_port& Port)
+	// Each callback carries the generation this observer is built under, so a callback of this
+	// observer that is still running after StopObserver returned is recognised as stale.
+	const uint32 Generation = ObserverGeneration.load();
+	Config.input_added = [this, Generation](const libremidi::input_port& Port)
 	{
-		HandleInputPortAdded(Port);
+		HandleInputPortAdded(Port, Generation);
 	};
-	Config.input_removed = [this](const libremidi::input_port& Port)
+	Config.input_removed = [this, Generation](const libremidi::input_port& Port)
 	{
-		HandleInputPortRemoved(Port);
+		HandleInputPortRemoved(Port, Generation);
 	};
-	Config.output_added = [this](const libremidi::output_port& Port)
+	Config.output_added = [this, Generation](const libremidi::output_port& Port)
 	{
-		HandleOutputPortAdded(Port);
+		HandleOutputPortAdded(Port, Generation);
 	};
-	Config.output_removed = [this](const libremidi::output_port& Port)
+	Config.output_removed = [this, Generation](const libremidi::output_port& Port)
 	{
-		HandleOutputPortRemoved(Port);
+		HandleOutputPortRemoved(Port, Generation);
 	};
 
 	// libremidi (and the C++/WinRT behind its Windows MIDI Services backend) reports failure by
@@ -351,7 +354,7 @@ void ULibremidiEngineSubsystem::BroadcastOnGameThread(TUniqueFunction<void(ULibr
 		});
 }
 
-void ULibremidiEngineSubsystem::HandleInputPortAdded(const libremidi::input_port& Port)
+void ULibremidiEngineSubsystem::HandleInputPortAdded(const libremidi::input_port& Port, uint32 /*Generation*/)
 {
 	BroadcastOnGameThread([PortInfo = FLibremidiInputInfo(Port)](ULibremidiEngineSubsystem& Self)
 	{
@@ -360,7 +363,7 @@ void ULibremidiEngineSubsystem::HandleInputPortAdded(const libremidi::input_port
 	});
 }
 
-void ULibremidiEngineSubsystem::HandleInputPortRemoved(const libremidi::input_port& Port)
+void ULibremidiEngineSubsystem::HandleInputPortRemoved(const libremidi::input_port& Port, uint32 /*Generation*/)
 {
 	BroadcastOnGameThread([PortInfo = FLibremidiInputInfo(Port)](ULibremidiEngineSubsystem& Self)
 	{
@@ -369,7 +372,7 @@ void ULibremidiEngineSubsystem::HandleInputPortRemoved(const libremidi::input_po
 	});
 }
 
-void ULibremidiEngineSubsystem::HandleOutputPortAdded(const libremidi::output_port& Port)
+void ULibremidiEngineSubsystem::HandleOutputPortAdded(const libremidi::output_port& Port, uint32 /*Generation*/)
 {
 	BroadcastOnGameThread([PortInfo = FLibremidiOutputInfo(Port)](ULibremidiEngineSubsystem& Self)
 	{
@@ -378,7 +381,7 @@ void ULibremidiEngineSubsystem::HandleOutputPortAdded(const libremidi::output_po
 	});
 }
 
-void ULibremidiEngineSubsystem::HandleOutputPortRemoved(const libremidi::output_port& Port)
+void ULibremidiEngineSubsystem::HandleOutputPortRemoved(const libremidi::output_port& Port, uint32 /*Generation*/)
 {
 	BroadcastOnGameThread([PortInfo = FLibremidiOutputInfo(Port)](ULibremidiEngineSubsystem& Self)
 	{
