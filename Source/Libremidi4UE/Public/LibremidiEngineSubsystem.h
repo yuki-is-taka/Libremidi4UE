@@ -97,6 +97,8 @@ public:
 	FOnLibremidiOutputPortChangedNative OnOutputPortRemovedNative;
 
 private:
+	friend struct FLibremidiEngineSubsystemTestAccess;
+
 	void StartObserver();
 	void StopObserver();
 	void LogObserverInfo() const;
