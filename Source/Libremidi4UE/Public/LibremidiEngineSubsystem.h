@@ -8,6 +8,8 @@
 #include "LibremidiOutput.h"
 #include "LibremidiTypes.h"
 
+#include <atomic>
+
 THIRD_PARTY_INCLUDES_START
 #if defined(__APPLE__)
 // UE 5.8: Carbon's NumberFormatting.h (pulled in transitively by CoreMIDI -> CoreServices ->
@@ -76,6 +78,9 @@ public:
 
 	FOnLibremidiObserverRestartedNative OnObserverRestartedNative;
 
+	// The port-change delegates below are broadcast on the game thread (a change libremidi reports on
+	// its watcher thread is queued there; a change of an observer stopped before it ran is dropped).
+
 	UPROPERTY(BlueprintAssignable, Category = "MIDI|Observer")
 	FOnLibremidiInputPortChanged OnInputPortAdded;
 
@@ -113,6 +118,8 @@ private:
 
 private:
 	TUniquePtr<libremidi::observer> Observer;
+	/** Bumped each time the observer is stopped; a port change queued for the game thread under an older value is dropped. */
+	std::atomic<uint32> ObserverGeneration{0};
 #if WITH_EDITOR
 	FDelegateHandle SettingsChangedHandle;
 #endif

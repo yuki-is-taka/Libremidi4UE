@@ -245,6 +245,7 @@ void ULibremidiEngineSubsystem::StartObserver()
 void ULibremidiEngineSubsystem::StopObserver()
 {
 	UE_LOG(LogLibremidi4UE, Log, TEXT("LibremidiEngineSubsystem StopObserver start."));
+	++ObserverGeneration;
 	Observer.Reset();
 	UE_LOG(LogLibremidi4UE, Log, TEXT("LibremidiEngineSubsystem StopObserver complete."));
 }
@@ -327,7 +328,9 @@ void ULibremidiEngineSubsystem::HandleSettingsChanged(UObject* SettingsObject, F
 // their handlers on the game thread, and multicast delegates are not thread-safe. A port change that
 // arrives off the game thread is therefore handed to the game thread and broadcast there; one that
 // arrives on it (an observer that reports its ports while it is built) is broadcast at once. A change
-// still queued when the subsystem is destroyed reaches nobody.
+// still queued when its observer is stopped (a backend switch, Deinitialize) or the subsystem is
+// destroyed reaches nobody: after a restart the consumers re-read the ports of the new observer, and a
+// late change of the old one would put a stale port back.
 void ULibremidiEngineSubsystem::BroadcastOnGameThread(TUniqueFunction<void(ULibremidiEngineSubsystem&)> Broadcast)
 {
 	if (IsInGameThread())
@@ -337,9 +340,11 @@ void ULibremidiEngineSubsystem::BroadcastOnGameThread(TUniqueFunction<void(ULibr
 	}
 
 	AsyncTask(ENamedThreads::GameThread,
-		[WeakThis = TWeakObjectPtr<ULibremidiEngineSubsystem>(this), Broadcast = MoveTemp(Broadcast)]() mutable
+		[WeakThis = TWeakObjectPtr<ULibremidiEngineSubsystem>(this), Generation = ObserverGeneration.load(),
+			Broadcast = MoveTemp(Broadcast)]() mutable
 		{
-			if (ULibremidiEngineSubsystem* Self = WeakThis.Get())
+			ULibremidiEngineSubsystem* Self = WeakThis.Get();
+			if (Self && Self->ObserverGeneration.load() == Generation)
 			{
 				Broadcast(*Self);
 			}
