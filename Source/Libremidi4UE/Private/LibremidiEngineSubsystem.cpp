@@ -331,11 +331,17 @@ void ULibremidiEngineSubsystem::HandleSettingsChanged(UObject* SettingsObject, F
 // their handlers on the game thread, and multicast delegates are not thread-safe. A port change that
 // arrives off the game thread is therefore handed to the game thread and broadcast there; one that
 // arrives on it (an observer that reports its ports while it is built) is broadcast at once. A change
-// still queued when its observer is stopped (a backend switch, Deinitialize) or the subsystem is
-// destroyed reaches nobody: after a restart the consumers re-read the ports of the new observer, and a
-// late change of the old one would put a stale port back.
-void ULibremidiEngineSubsystem::BroadcastOnGameThread(TUniqueFunction<void(ULibremidiEngineSubsystem&)> Broadcast)
+// of an observer that was stopped (a backend switch, Deinitialize) reaches nobody, whether it was still
+// queued or its callback was still running when the observer went (Generation is the one the reporting
+// observer was built under), and so does one still queued when the subsystem is destroyed: after a
+// restart the consumers re-read the ports of the new observer, and a late change of the old one would
+// put a stale port back.
+void ULibremidiEngineSubsystem::BroadcastOnGameThread(uint32 Generation, TUniqueFunction<void(ULibremidiEngineSubsystem&)> Broadcast)
 {
+	if (ObserverGeneration.load() != Generation)
+	{
+		return;
+	}
 	if (IsInGameThread())
 	{
 		Broadcast(*this);
@@ -343,8 +349,7 @@ void ULibremidiEngineSubsystem::BroadcastOnGameThread(TUniqueFunction<void(ULibr
 	}
 
 	AsyncTask(ENamedThreads::GameThread,
-		[WeakThis = TWeakObjectPtr<ULibremidiEngineSubsystem>(this), Generation = ObserverGeneration.load(),
-			Broadcast = MoveTemp(Broadcast)]() mutable
+		[WeakThis = TWeakObjectPtr<ULibremidiEngineSubsystem>(this), Generation, Broadcast = MoveTemp(Broadcast)]() mutable
 		{
 			ULibremidiEngineSubsystem* Self = WeakThis.Get();
 			if (Self && Self->ObserverGeneration.load() == Generation)
@@ -354,36 +359,36 @@ void ULibremidiEngineSubsystem::BroadcastOnGameThread(TUniqueFunction<void(ULibr
 		});
 }
 
-void ULibremidiEngineSubsystem::HandleInputPortAdded(const libremidi::input_port& Port, uint32 /*Generation*/)
+void ULibremidiEngineSubsystem::HandleInputPortAdded(const libremidi::input_port& Port, uint32 Generation)
 {
-	BroadcastOnGameThread([PortInfo = FLibremidiInputInfo(Port)](ULibremidiEngineSubsystem& Self)
+	BroadcastOnGameThread(Generation, [PortInfo = FLibremidiInputInfo(Port)](ULibremidiEngineSubsystem& Self)
 	{
 		Self.OnInputPortAdded.Broadcast(PortInfo);
 		Self.OnInputPortAddedNative.Broadcast(PortInfo);
 	});
 }
 
-void ULibremidiEngineSubsystem::HandleInputPortRemoved(const libremidi::input_port& Port, uint32 /*Generation*/)
+void ULibremidiEngineSubsystem::HandleInputPortRemoved(const libremidi::input_port& Port, uint32 Generation)
 {
-	BroadcastOnGameThread([PortInfo = FLibremidiInputInfo(Port)](ULibremidiEngineSubsystem& Self)
+	BroadcastOnGameThread(Generation, [PortInfo = FLibremidiInputInfo(Port)](ULibremidiEngineSubsystem& Self)
 	{
 		Self.OnInputPortRemoved.Broadcast(PortInfo);
 		Self.OnInputPortRemovedNative.Broadcast(PortInfo);
 	});
 }
 
-void ULibremidiEngineSubsystem::HandleOutputPortAdded(const libremidi::output_port& Port, uint32 /*Generation*/)
+void ULibremidiEngineSubsystem::HandleOutputPortAdded(const libremidi::output_port& Port, uint32 Generation)
 {
-	BroadcastOnGameThread([PortInfo = FLibremidiOutputInfo(Port)](ULibremidiEngineSubsystem& Self)
+	BroadcastOnGameThread(Generation, [PortInfo = FLibremidiOutputInfo(Port)](ULibremidiEngineSubsystem& Self)
 	{
 		Self.OnOutputPortAdded.Broadcast(PortInfo);
 		Self.OnOutputPortAddedNative.Broadcast(PortInfo);
 	});
 }
 
-void ULibremidiEngineSubsystem::HandleOutputPortRemoved(const libremidi::output_port& Port, uint32 /*Generation*/)
+void ULibremidiEngineSubsystem::HandleOutputPortRemoved(const libremidi::output_port& Port, uint32 Generation)
 {
-	BroadcastOnGameThread([PortInfo = FLibremidiOutputInfo(Port)](ULibremidiEngineSubsystem& Self)
+	BroadcastOnGameThread(Generation, [PortInfo = FLibremidiOutputInfo(Port)](ULibremidiEngineSubsystem& Self)
 	{
 		Self.OnOutputPortRemoved.Broadcast(PortInfo);
 		Self.OnOutputPortRemovedNative.Broadcast(PortInfo);

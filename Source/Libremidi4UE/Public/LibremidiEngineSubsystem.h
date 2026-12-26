@@ -110,7 +110,7 @@ private:
 #if WITH_EDITOR
 	void HandleSettingsChanged(UObject* SettingsObject, struct FPropertyChangedEvent& PropertyChangedEvent);
 #endif
-	void BroadcastOnGameThread(TUniqueFunction<void(ULibremidiEngineSubsystem&)> Broadcast);
+	void BroadcastOnGameThread(uint32 Generation, TUniqueFunction<void(ULibremidiEngineSubsystem&)> Broadcast);
 	// Generation: the observer generation the reporting observer was built under.
 	void HandleInputPortAdded(const libremidi::input_port& Port, uint32 Generation);
 	void HandleInputPortRemoved(const libremidi::input_port& Port, uint32 Generation);
